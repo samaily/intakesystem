@@ -1,0 +1,7 @@
+# Runtime dependencies
+-r requirements.txt
+
+# Development and CI tools
+ruff~=0.17.6
+pip-audit~=2.9
+pytest
