@@ -26,20 +26,23 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: requirements.txt
 
       - name: Upgrade pip
         run: python -m pip install --upgrade pip
 
-      - name: Install dependencies
-        run: python -m pip install -r requirements-dev.txt
+      - name: Install application dependencies
+        run: python -m pip install -r requirements.txt
 
-      - name: Check Python code quality
+      - name: Install CI tools
+        run: |
+          python -m pip install "ruff~=0.17.6" "pip-audit~=2.9" pytest
+
+      - name: Check code quality
         run: python -m ruff check .
 
       - name: Run automated tests
         run: python -m pytest -v
 
-      - name: Audit dependencies for vulnerabilities
+      - name: Audit dependencies
         run: python -m pip_audit
-
