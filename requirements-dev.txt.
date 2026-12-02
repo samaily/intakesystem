@@ -1,0 +1,5 @@
+# Tools used by CI and for local development.
+# Runtime dependencies stay in requirements.txt (unchanged).
+-r requirements.txt
+ruff~=0.17.6
+pip-audit~=2.9
