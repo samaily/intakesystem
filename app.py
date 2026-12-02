@@ -291,9 +291,9 @@ def send_email_notification(patient_data: dict, clinic_email: str):
 
         print(f"[Email] Notification sent for {patient_data['full_name']}")
 
-    except Exception as e:
-        # Don't crash the app if email fails — just log it
-        print(f"[Email] Failed to send notification: {e}")
+    except (smtplib.SMTPException, OSError) as e:
+    # Don't crash the app if email fails — just log it
+    print(f"[Email] Failed to send notification: {e}")
 
 
 
@@ -500,17 +500,19 @@ def contact():
     conn.commit()
     row_id = cur.lastrowid
 
-    try:
+        try:
         send_contact_email({
             "name": name, "email": email, "organisation": organisation,
             "subject": subject, "message": message, "submitted_at": submitted_at,
         })
-        conn.execute("UPDATE contact_messages SET emailed = 1 WHERE id = ?", (row_id,))
-        conn.commit()
-    except Exception as e:
+    except (smtplib.SMTPException, OSError) as e:
         print(f"[Email] Failed to send contact enquiry: {e}")
-
-    conn.close()
+    else:
+        conn.execute(
+            "UPDATE contact_messages SET emailed = 1 WHERE id = ?",
+            (row_id,)
+        )
+        conn.commit()
 
     flash("Thanks — your message has been sent. We'll reply within two working days.", "success")
     return redirect(url_for("index") + "#contact")
