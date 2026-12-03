@@ -1,12 +1,12 @@
-"""
+﻿"""
 MyNextStepHealth - Patient Intake and Triage System
 ====================================================
 A Flask web application for digital patient intake forms.
 Stores submissions in SQLite and sends email notifications.
 
 To run:
-    1. Install requirements: pip install flask
-    2. Set your email credentials below (EMAIL_ADDRESS and EMAIL_PASSWORD)
+    1. Install requirements: pip install flask flask-wtf flask-limiter
+    2. Set your email credentials in a .env file (see below)
     3. Run: python app.py
     4. Open browser: http://127.0.0.1:5000
 """
@@ -18,6 +18,7 @@ import sqlite3
 from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from html import escape
 
 from flask import Flask, flash, redirect, render_template, request, url_for
 from flask_limiter import Limiter
@@ -78,29 +79,33 @@ limiter = Limiter(
 DATABASE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "mynextstephealth.db")
 
-# ─────────────────────────────────────────────
-# Email Configuration
-# Replace these with your real Gmail credentials.
-# For Gmail: enable "App Passwords" in Google Account > Security
-# Then paste the 16-character app password below.
-# ─────────────────────────────────────────────
-
-
 # ── EMAIL CREDENTIALS (from .env — never hardcode these) ──
-EMAIL_ADDRESS  = os.environ.get("MNSH_EMAIL", "")
+EMAIL_ADDRESS = os.environ.get("MNSH_EMAIL", "")
 EMAIL_PASSWORD = os.environ.get("MNSH_PASSWORD", "")
-
 
 # ── CONTACT FORM ──
 CONTACT_TO = "mynextstep@gmail.com"     # where website enquiries are sent
-EMAIL_RE   = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # ── CLINICS ──
-# Clinics now live in the database (see init_db and get_clinics below),
+# Clinics live in the database (see init_db and get_clinics below),
 # so adding a new customer is one SQL insert — no code change, no redeploy.
 # The two clinics that used to be hardcoded here are seeded automatically
 # the first time the app runs.
+
+
+# ─────────────────────────────────────────────
+# Small helpers
+# ─────────────────────────────────────────────
+def _one_line(text) -> str:
+    """Strip line breaks so user input can't inject extra email headers."""
+    return " ".join(str(text).split())
+
+
+def _safe(value) -> str:
+    """HTML-escape user input before placing it in an HTML email body."""
+    return escape(str(value or ""))
+
 
 # ─────────────────────────────────────────────
 # Database Helpers
@@ -113,7 +118,7 @@ def get_db():
 
 
 def init_db():
-    """Create the patients table if it doesn't exist yet."""
+    """Create the tables if they don't exist yet."""
     conn = get_db()
     conn.execute("""
         CREATE TABLE IF NOT EXISTS patients (
@@ -213,11 +218,27 @@ def get_clinic_email(slug):
 # ─────────────────────────────────────────────
 def send_email_notification(patient_data: dict, clinic_email: str):
     """
-    Send an email to NOTIFY_EMAIL with the real patient submission data.
-    Uses Gmail SMTP with TLS encryption.
+    Email the clinic with the patient's submission.
+    Uses Gmail SMTP with TLS encryption. Failures are logged, not raised,
+    so a mail problem never crashes the patient's form submission.
     """
     try:
-        # Build a clean HTML email body with the actual submitted values
+        # Escape everything the patient typed before putting it in HTML
+        clinic_name = _safe(patient_data["clinic_name"])
+        full_name = _safe(patient_data["full_name"])
+        email = _safe(patient_data["email"])
+        phone = _safe(patient_data["phone"])
+        concern = _safe(patient_data["concern"])
+        urgency = _safe(patient_data["urgency"])
+        notes = _safe(patient_data["notes"]) or "None provided"
+        submitted_at = _safe(patient_data["submitted_at"])
+
+        urgency_raw = patient_data["urgency"]
+        badge_bg = ("#ffeaea" if urgency_raw == "High"
+                    else "#fff7e6" if urgency_raw == "Medium" else "#eafaf1")
+        badge_fg = ("#c0392b" if urgency_raw == "High"
+                    else "#e67e22" if urgency_raw == "Medium" else "#27ae60")
+
         html_body = f"""
         <html>
         <body style="font-family: Arial, sans-serif; color: #1a1a2e; max-width: 600px; margin: auto;">
@@ -230,46 +251,46 @@ def send_email_notification(patient_data: dict, clinic_email: str):
                 <table style="width:100%; border-collapse:collapse;">
                     <tr>
                         <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0; width:35%;"><strong>Clinic</strong></td>
-                        <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;">{patient_data['clinic_name']}</td>
+                        <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;">{clinic_name}</td>
                     </tr>
                     <tr>
                         <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;"><strong>Patient Name</strong></td>
-                        <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;">{patient_data['full_name']}</td>
+                        <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;">{full_name}</td>
                     </tr>
                     <tr>
                         <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;"><strong>Email</strong></td>
-                        <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;">{patient_data['email']}</td>
+                        <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;">{email}</td>
                     </tr>
                     <tr>
                         <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;"><strong>Phone</strong></td>
-                        <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;">{patient_data['phone']}</td>
+                        <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;">{phone}</td>
                     </tr>
                     <tr>
                         <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;"><strong>Symptoms / Concern</strong></td>
-                        <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;">{patient_data['concern']}</td>
+                        <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;">{concern}</td>
                     </tr>
                     <tr>
                         <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;"><strong>Urgency Level</strong></td>
                         <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;">
                             <span style="
                                 padding:4px 12px; border-radius:20px; font-weight:bold;
-                                background:{'#ffeaea' if patient_data['urgency']=='High' else '#fff7e6' if patient_data['urgency']=='Medium' else '#eafaf1'};
-                                color:{'#c0392b' if patient_data['urgency']=='High' else '#e67e22' if patient_data['urgency']=='Medium' else '#27ae60'};
-                            ">{patient_data['urgency']}</span>
+                                background:{badge_bg};
+                                color:{badge_fg};
+                            ">{urgency}</span>
                         </td>
                     </tr>
                     <tr>
                         <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;"><strong>Additional Notes</strong></td>
-                        <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;">{patient_data['notes'] or 'None provided'}</td>
+                        <td style="padding:10px; background:#ffffff; border:1px solid #d0dff0;">{notes}</td>
                     </tr>
                     <tr>
                         <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;"><strong>Submitted At</strong></td>
-                        <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;">{patient_data['submitted_at']}</td>
+                        <td style="padding:10px; background:#f9fbff; border:1px solid #d0dff0;">{submitted_at}</td>
                     </tr>
                 </table>
 
                 <p style="margin-top:24px; font-size:12px; color:#888;">
-                    ⚠️ This is a prototype notification from MyNextStepHealth. 
+                    ⚠️ This is a prototype notification from MyNextStepHealth.
                     Do not use this system for emergencies.
                 </p>
             </div>
@@ -279,9 +300,13 @@ def send_email_notification(patient_data: dict, clinic_email: str):
 
         # Build the email message object
         msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"[MyNextStepHealth] New Intake: {patient_data['full_name']} ({patient_data['urgency']} Urgency)"
-        msg["From"]    = EMAIL_ADDRESS
-        msg["To"]      = clinic_email
+        msg["Subject"] = (
+            f"[MyNextStepHealth] New Intake: "
+            f"{_one_line(patient_data['full_name'])} "
+            f"({_one_line(patient_data['urgency'])} Urgency)"
+        )
+        msg["From"] = EMAIL_ADDRESS
+        msg["To"] = clinic_email
         msg.attach(MIMEText(html_body, "html"))
 
         # Connect to Gmail's SMTP server and send
@@ -290,22 +315,29 @@ def send_email_notification(patient_data: dict, clinic_email: str):
             server.login(EMAIL_ADDRESS, EMAIL_PASSWORD)   # Login with app password
             server.sendmail(EMAIL_ADDRESS, clinic_email, msg.as_string())
 
-        print(f"[Email] Notification sent for {patient_data['full_name']}")
+        # Don't log patient names — logs are not a safe place for personal data
+        print("[Email] Intake notification sent")
 
     except (smtplib.SMTPException, OSError) as e:
         # Don't crash the app if email fails — just log it
         print(f"[Email] Failed to send notification: {e}")
 
 
-
-
 # ─────────────────────────────────────────────
 # Contact Form Email
 # Uses the same Gmail account as patient notifications.
+# Raises on failure; the caller decides how to handle it.
 # ─────────────────────────────────────────────
 def send_contact_email(data: dict):
     """Email a website enquiry to CONTACT_TO.
     Reply-To is the visitor, so Reply in Gmail goes back to them."""
+    name = _safe(data["name"])
+    email = _safe(data["email"])
+    organisation = _safe(data["organisation"]) or "Not given"
+    subject = _safe(data["subject"])
+    message = _safe(data["message"])
+    submitted_at = _safe(data["submitted_at"])
+
     html_body = f"""
     <html>
     <body style="font-family:Arial,sans-serif;color:#1a1a2e;max-width:600px;margin:auto;">
@@ -316,33 +348,33 @@ def send_contact_email(data: dict):
             <table style="width:100%;border-collapse:collapse;">
                 <tr>
                     <td style="padding:10px;background:#ffffff;border:1px solid #d0dff0;width:35%;"><strong>Name</strong></td>
-                    <td style="padding:10px;background:#ffffff;border:1px solid #d0dff0;">{data['name']}</td>
+                    <td style="padding:10px;background:#ffffff;border:1px solid #d0dff0;">{name}</td>
                 </tr>
                 <tr>
                     <td style="padding:10px;background:#f9fbff;border:1px solid #d0dff0;"><strong>Email</strong></td>
-                    <td style="padding:10px;background:#f9fbff;border:1px solid #d0dff0;">{data['email']}</td>
+                    <td style="padding:10px;background:#f9fbff;border:1px solid #d0dff0;">{email}</td>
                 </tr>
                 <tr>
                     <td style="padding:10px;background:#ffffff;border:1px solid #d0dff0;"><strong>Organisation</strong></td>
-                    <td style="padding:10px;background:#ffffff;border:1px solid #d0dff0;">{data['organisation'] or 'Not given'}</td>
+                    <td style="padding:10px;background:#ffffff;border:1px solid #d0dff0;">{organisation}</td>
                 </tr>
                 <tr>
                     <td style="padding:10px;background:#f9fbff;border:1px solid #d0dff0;"><strong>Subject</strong></td>
-                    <td style="padding:10px;background:#f9fbff;border:1px solid #d0dff0;">{data['subject']}</td>
+                    <td style="padding:10px;background:#f9fbff;border:1px solid #d0dff0;">{subject}</td>
                 </tr>
                 <tr>
                     <td style="padding:10px;background:#ffffff;border:1px solid #d0dff0;"><strong>Received</strong></td>
-                    <td style="padding:10px;background:#ffffff;border:1px solid #d0dff0;">{data['submitted_at']}</td>
+                    <td style="padding:10px;background:#ffffff;border:1px solid #d0dff0;">{submitted_at}</td>
                 </tr>
             </table>
 
             <div style="margin-top:18px;padding:16px;background:#ffffff;border:1px solid #d0dff0;border-radius:6px;">
                 <strong style="display:block;margin-bottom:8px;">Message</strong>
-                <div style="white-space:pre-wrap;color:#333;">{data['message']}</div>
+                <div style="white-space:pre-wrap;color:#333;">{message}</div>
             </div>
 
             <p style="margin-top:20px;font-size:12px;color:#888;">
-                Reply directly to this email to respond to {data['name']}.
+                Reply directly to this email to respond to {name}.
             </p>
         </div>
     </body>
@@ -350,10 +382,10 @@ def send_contact_email(data: dict):
     """
 
     msg = MIMEMultipart("alternative")
-    msg["Subject"]  = f"[MyNextStepHealth] {data['subject']} — {data['name']}"
-    msg["From"]     = EMAIL_ADDRESS
-    msg["To"]       = CONTACT_TO
-    msg["Reply-To"] = data["email"]
+    msg["Subject"] = f"[MyNextStepHealth] {_one_line(data['subject'])} — {_one_line(data['name'])}"
+    msg["From"] = EMAIL_ADDRESS
+    msg["To"] = CONTACT_TO
+    msg["Reply-To"] = data["email"]   # already checked against EMAIL_RE (no whitespace)
     msg.attach(MIMEText(html_body, "html"))
 
     with smtplib.SMTP("smtp.gmail.com", 587) as server:
@@ -361,18 +393,18 @@ def send_contact_email(data: dict):
         server.login(EMAIL_ADDRESS, EMAIL_PASSWORD)
         server.sendmail(EMAIL_ADDRESS, CONTACT_TO, msg.as_string())
 
-    print(f"[Email] Contact enquiry sent from {data['email']}")
+    print("[Email] Contact enquiry sent")
     return True
 
 
 # ─────────────────────────────────────────────
 # Routes
 # ─────────────────────────────────────────────
-
 @app.route("/")
 def index():
     """Homepage — clickable MyNextStepHealth banner."""
     return render_template("clickable.html")
+
 
 @app.route("/intake", methods=["GET", "POST"])
 @limiter.limit("5 per hour; 20 per day", methods=["POST"])
@@ -384,14 +416,14 @@ def intake():
     """
     if request.method == "POST":
         # Pull every field value directly from the submitted form
-        clinic_name  = request.form.get("clinic_name", "").strip()
+        clinic_name = request.form.get("clinic_name", "").strip()
         clinic_email = get_clinic_email(clinic_name)
-        full_name    = request.form.get("full_name", "").strip()
-        email        = request.form.get("email", "").strip()
-        phone        = request.form.get("phone", "").strip()
-        concern      = request.form.get("concern", "").strip()
-        urgency      = request.form.get("urgency", "").strip()
-        notes        = request.form.get("notes", "").strip()
+        full_name = request.form.get("full_name", "").strip()
+        email = request.form.get("email", "").strip()
+        phone = request.form.get("phone", "").strip()
+        concern = request.form.get("concern", "").strip()
+        urgency = request.form.get("urgency", "").strip()
+        notes = request.form.get("notes", "").strip()
         submitted_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         # Basic server-side validation — make sure required fields aren't empty
@@ -437,9 +469,9 @@ def intake():
     #   /intake?clinic=oakwood-surgery  -> that one site, pre-selected
     #   /intake?org=riverside           -> only Riverside's sites
     #   /intake                         -> every active clinic
-    org_slug    = request.args.get("org", "").strip()
+    org_slug = request.args.get("org", "").strip()
     clinic_slug = request.args.get("clinic", "").strip()
-    clinics     = get_clinics(org_slug or None, clinic_slug or None)
+    clinics = get_clinics(org_slug or None, clinic_slug or None)
 
     return render_template(
         "intake.html",
@@ -447,14 +479,17 @@ def intake():
         preselected=clinic_slug if len(clinics) == 1 else "",
     )
 
+
 @app.route("/contact", methods=["GET", "POST"])
 @limiter.limit("3 per hour; 10 per day", methods=["POST"])
 def contact():
-    """Handle website contact-form submissions."""
+    """Website contact form. The form itself lives in base.html."""
+
+    # Typing /contact directly goes to the section on the homepage
     if request.method == "GET":
         return redirect(url_for("index") + "#contact")
 
-    # Honeypot: bots may fill this field, genuine visitors should not.
+    # Honeypot: only bots fill this in.
     if request.form.get("website", "").strip():
         flash("Thanks — your message has been received.", "success")
         return redirect(url_for("index") + "#contact")
@@ -467,6 +502,7 @@ def contact():
     submitted_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     errors = []
+
     if not name:
         errors.append("Please enter your name.")
     if not EMAIL_RE.match(email):
@@ -480,67 +516,60 @@ def contact():
 
     if errors:
         flash(" ".join(errors), "error")
-        return render_template(
-            "base.html",
-            form_data={
+        return render_template("base.html", form_data={
+            "name": name,
+            "email": email,
+            "organisation": organisation,
+            "subject": subject,
+            "message": message,
+        }), 400
+
+    # Save first, so nothing is lost if the email fails
+    conn = get_db()
+
+    try:
+        cur = conn.execute("""
+            INSERT INTO contact_messages
+                (name, email, organisation, subject, message, submitted_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (name, email, organisation, subject, message, submitted_at))
+
+        conn.commit()
+        row_id = cur.lastrowid
+
+        try:
+            send_contact_email({
                 "name": name,
                 "email": email,
                 "organisation": organisation,
                 "subject": subject,
                 "message": message,
-            },
-        ), 400
-
-    # Save the enquiry before attempting email, so it is not lost if SMTP fails.
-    conn = get_db()
-    try:
-        cursor = conn.execute(
-            """
-            INSERT INTO contact_messages
-                (name, email, organisation, subject, message, submitted_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (name, email, organisation, subject, message, submitted_at),
-        )
-        conn.commit()
-        row_id = cursor.lastrowid
-
-        try:
-            send_contact_email(
-                {
-                    "name": name,
-                    "email": email,
-                    "organisation": organisation,
-                    "subject": subject,
-                    "message": message,
-                    "submitted_at": submitted_at,
-                }
-            )
-        except (smtplib.SMTPException, OSError) as exc:
-            print(f"[Email] Failed to send contact enquiry: {exc}")
+                "submitted_at": submitted_at,
+            })
+        except (smtplib.SMTPException, OSError) as e:
+            print(f"[Email] Failed to send contact enquiry: {e}")
         else:
             conn.execute(
                 "UPDATE contact_messages SET emailed = 1 WHERE id = ?",
-                (row_id,),
+                (row_id,)
             )
             conn.commit()
-    except sqlite3.Error as exc:
-        app.logger.exception("Could not save contact enquiry: %s", exc)
-        flash("Sorry, your message could not be saved. Please try again.", "error")
-        return redirect(url_for("index") + "#contact")
+
     finally:
         conn.close()
 
     flash(
-        "Thanks — your message has been received. We'll reply within two working days.",
-        "success",
+        "Thanks — your message has been received. "
+        "We'll reply within two working days.",
+        "success"
     )
     return redirect(url_for("index") + "#contact")
+
 
 @app.route("/confirmation")
 def confirmation():
     """Thank-you page shown after a successful intake submission."""
-    name        = request.args.get("name", "Patient")
+    name = request.args.get("name", "Patient")
     clinic_slug = request.args.get("clinic", "").strip()
 
     # Look up the clinic's display name so we can tell the patient
@@ -556,94 +585,30 @@ def confirmation():
                            clinic_slug=clinic_slug,
                            clinic_display=clinic_display)
 
-@app.route('/base')
-def base():
-    return render_template('base.html')
 
+@app.route("/base")
+def base():
+    return render_template("base.html")
+
+
+# ─────────────────────────────────────────────
+# Provider routes — DISABLED until login/authentication exists.
+# The original dashboard, patient-detail and status-update code is
+# in your Git history. Re-enable only behind a proper login.
+# ─────────────────────────────────────────────
 @app.route("/dashboard")
 def dashboard():
     return "Provider dashboard disabled for security.", 403
-    """
-    Provider dashboard — lists all patient submissions.
-    Supports optional filtering by status via ?status=New / In Progress / Complete
-    """
-    status_filter = request.args.get("status", "all")
-    conn = get_db()
-
-    if status_filter == "all":
-        patients = conn.execute(
-            "SELECT * FROM patients ORDER BY submitted_at DESC"
-        ).fetchall()
-    else:
-        patients = conn.execute(
-            "SELECT * FROM patients WHERE status = ? ORDER BY submitted_at DESC",
-            (status_filter,)
-        ).fetchall()
-
-    # Counts for the summary badges
-    counts = conn.execute("""
-        SELECT
-            COUNT(*) AS total,
-            SUM(CASE WHEN status='New'         THEN 1 ELSE 0 END) AS new_count,
-            SUM(CASE WHEN status='In Progress' THEN 1 ELSE 0 END) AS in_progress_count,
-            SUM(CASE WHEN status='Complete'    THEN 1 ELSE 0 END) AS complete_count
-        FROM patients
-    """).fetchone()
-    conn.close()
-
-    return render_template(
-        "dashboard.html",
-        patients=patients,
-        counts=counts,
-        status_filter=status_filter
-    )
 
 
 @app.route("/patient/<int:patient_id>")
 def patient_detail(patient_id):
     return "Patient details disabled for security.", 403
-    """View full details for a single patient submission."""
-    conn = get_db()
-    patient = conn.execute(
-        "SELECT * FROM patients WHERE id = ?", (patient_id,)
-    ).fetchone()
-    conn.close()
-
-    if patient is None:
-        flash("Patient record not found.", "error")
-        return redirect(url_for("dashboard"))
-
-    return render_template("patient_detail.html", patient=patient)
 
 
 @app.route("/update_status/<int:patient_id>", methods=["POST"])
 def update_status(patient_id):
-    """
-    Provider action — update the status of a patient submission.
-    Called from both the dashboard and the detail page.
-    """
-    new_status = request.form.get("status")
-    valid_statuses = ["New", "In Progress", "Complete"]
-
-    if new_status not in valid_statuses:
-        flash("Invalid status value.", "error")
-        return redirect(url_for("dashboard"))
-
-    conn = get_db()
-    conn.execute(
-        "UPDATE patients SET status = ? WHERE id = ?",
-        (new_status, patient_id)
-    )
-    conn.commit()
-    conn.close()
-
-    flash(f"Status updated to '{new_status}'.", "success")
-
-    # Return to wherever the provider came from
-    referrer = request.form.get("referrer", "dashboard")
-    if referrer == "detail":
-        return redirect(url_for("patient_detail", patient_id=patient_id))
-    return redirect(url_for("dashboard"))
+    return "Status updates disabled for security.", 403
 
 
 # ─────────────────────────────────────────────
