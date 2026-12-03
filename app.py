@@ -292,7 +292,7 @@ def send_email_notification(patient_data: dict, clinic_email: str):
 
         print(f"[Email] Notification sent for {patient_data['full_name']}")
 
-    except Exception as e:
+    except (smtplib.SMTPException, OSError) as e:
         # Don't crash the app if email fails — just log it
         print(f"[Email] Failed to send notification: {e}")
 
@@ -374,10 +374,6 @@ def index():
     """Homepage — clickable MyNextStepHealth banner."""
     return render_template("clickable.html")
 
-@app.route("/")
-def clickable():
-    return render_template("clickable.html")
-
 @app.route("/intake", methods=["GET", "POST"])
 @limiter.limit("5 per hour; 20 per day", methods=["POST"])
 def intake():
@@ -451,71 +447,95 @@ def intake():
         preselected=clinic_slug if len(clinics) == 1 else "",
     )
 
-
-
-
-
-
 @app.route("/contact", methods=["GET", "POST"])
 @limiter.limit("3 per hour; 10 per day", methods=["POST"])
 def contact():
-    """Website contact form. The form itself lives in base.html."""
-
-    # Typing /contact directly goes to the section on the homepage
+    """Handle website contact-form submissions."""
     if request.method == "GET":
         return redirect(url_for("index") + "#contact")
 
-    # Honeypot: only bots fill this in. Pretend success so they don't learn.
+    # Honeypot: bots may fill this field, genuine visitors should not.
     if request.form.get("website", "").strip():
-        flash("Thanks — your message has been sent.", "success")
+        flash("Thanks — your message has been received.", "success")
         return redirect(url_for("index") + "#contact")
 
-    name         = request.form.get("name", "").strip()
-    email        = request.form.get("email", "").strip()
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip()
     organisation = request.form.get("organisation", "").strip()
-    subject      = request.form.get("subject", "").strip()
-    message      = request.form.get("message", "").strip()
+    subject = request.form.get("subject", "").strip()
+    message = request.form.get("message", "").strip()
     submitted_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     errors = []
-    if not name:                  errors.append("Please enter your name.")
-    if not EMAIL_RE.match(email): errors.append("Please enter a valid email address.")
-    if not subject:               errors.append("Please choose what your message is about.")
-    if not message:               errors.append("Please write your message.")
-    if len(message) > 5000:       errors.append("Please keep your message under 5000 characters.")
+    if not name:
+        errors.append("Please enter your name.")
+    if not EMAIL_RE.match(email):
+        errors.append("Please enter a valid email address.")
+    if not subject:
+        errors.append("Please choose what your message is about.")
+    if not message:
+        errors.append("Please write your message.")
+    if len(message) > 5000:
+        errors.append("Please keep your message under 5000 characters.")
 
     if errors:
         flash(" ".join(errors), "error")
-        return render_template("base.html", form_data={
-            "name": name, "email": email, "organisation": organisation,
-            "subject": subject, "message": message,
-        }), 400
+        return render_template(
+            "base.html",
+            form_data={
+                "name": name,
+                "email": email,
+                "organisation": organisation,
+                "subject": subject,
+                "message": message,
+            },
+        ), 400
 
-    # Save first, so nothing is lost if the email fails
+    # Save the enquiry before attempting email, so it is not lost if SMTP fails.
     conn = get_db()
-    cur = conn.execute("""
-        INSERT INTO contact_messages
-            (name, email, organisation, subject, message, submitted_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (name, email, organisation, subject, message, submitted_at))
-    conn.commit()
-    row_id = cur.lastrowid
-
     try:
-        send_contact_email({
-            "name": name, "email": email, "organisation": organisation,
-            "subject": subject, "message": message, "submitted_at": submitted_at,
-        })
-        conn.execute("UPDATE contact_messages SET emailed = 1 WHERE id = ?", (row_id,))
+        cursor = conn.execute(
+            """
+            INSERT INTO contact_messages
+                (name, email, organisation, subject, message, submitted_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (name, email, organisation, subject, message, submitted_at),
+        )
         conn.commit()
-    except Exception as e:
-        print(f"[Email] Failed to send contact enquiry: {e}")
+        row_id = cursor.lastrowid
 
-    conn.close()
+        try:
+            send_contact_email(
+                {
+                    "name": name,
+                    "email": email,
+                    "organisation": organisation,
+                    "subject": subject,
+                    "message": message,
+                    "submitted_at": submitted_at,
+                }
+            )
+        except (smtplib.SMTPException, OSError) as exc:
+            print(f"[Email] Failed to send contact enquiry: {exc}")
+        else:
+            conn.execute(
+                "UPDATE contact_messages SET emailed = 1 WHERE id = ?",
+                (row_id,),
+            )
+            conn.commit()
+    except sqlite3.Error as exc:
+        app.logger.exception("Could not save contact enquiry: %s", exc)
+        flash("Sorry, your message could not be saved. Please try again.", "error")
+        return redirect(url_for("index") + "#contact")
+    finally:
+        conn.close()
 
-    flash("Thanks — your message has been sent. We'll reply within two working days.", "success")
+    flash(
+        "Thanks — your message has been received. We'll reply within two working days.",
+        "success",
+    )
     return redirect(url_for("index") + "#contact")
-
 
 @app.route("/confirmation")
 def confirmation():
