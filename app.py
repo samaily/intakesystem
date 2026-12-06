@@ -11,17 +11,18 @@ To run:
     4. Open browser: http://127.0.0.1:5000
 """
 
-from flask import Flask, render_template, request, redirect, url_for, flash
-from flask_wtf.csrf import CSRFProtect, CSRFError
+import os
+import re
+import smtplib
+import sqlite3
+from datetime import datetime
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+
+from flask import Flask, flash, redirect, render_template, request, url_for
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
-import sqlite3
-import smtplib
-import re
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-from datetime import datetime
-import os
+from flask_wtf.csrf import CSRFError, CSRFProtect
 
 # ─────────────────────────────────────────────
 # App Configuration
