@@ -680,6 +680,16 @@ def handle_rate_limit(e):
           "clinic by phone.", "error")
     return redirect(url_for("intake")), 429
 
+import traceback
+from werkzeug.exceptions import HTTPException
+
+@app.errorhandler(Exception)
+def debug_errors(e):
+    if isinstance(e, HTTPException):
+        return e
+    return "<pre>" + traceback.format_exc() + "</pre>", 500
+
+
 
 # ─────────────────────────────────────────────
 # Entry Point
