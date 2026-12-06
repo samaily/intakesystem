@@ -74,8 +74,11 @@ limiter = Limiter(
 
 # Database file location (created automatically on first run)
 # Absolute path: under WSGI the working directory isn't the app folder
-DATABASE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "mynextstephealth.db")
+if os.environ.get("VERCEL"):
+    DATABASE = "/tmp/mynextstephealth.db"   # the only writable place on Vercel
+else:
+    DATABASE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "mynextstephealth.db")
 
 # ─────────────────────────────────────────────
 # Email Configuration
@@ -169,6 +172,12 @@ def init_db():
 
     conn.commit()
     conn.close()
+
+
+# Create the tables as soon as the app loads. On Vercel the
+# `if __name__ == "__main__"` block at the bottom never runs, so
+# without this line the tables would never be created.
+init_db()
 
 
 # ── CLINIC LOOKUPS ────────────────────────────
@@ -291,7 +300,7 @@ def send_email_notification(patient_data: dict, clinic_email: str):
 
         print(f"[Email] Notification sent for {patient_data['full_name']}")
 
-    except Exception as e:
+    except (smtplib.SMTPException, OSError) as e:
         # Don't crash the app if email fails — just log it
         print(f"[Email] Failed to send notification: {e}")
 
@@ -455,6 +464,7 @@ def intake():
 
 
 
+
 @app.route("/contact", methods=["GET", "POST"])
 @limiter.limit("3 per hour; 10 per day", methods=["POST"])
 def contact():
@@ -464,56 +474,82 @@ def contact():
     if request.method == "GET":
         return redirect(url_for("index") + "#contact")
 
-    # Honeypot: only bots fill this in. Pretend success so they don't learn.
+    # Honeypot: only bots fill this in.
     if request.form.get("website", "").strip():
-        flash("Thanks — your message has been sent.", "success")
+        flash("Thanks — your message has been received.", "success")
         return redirect(url_for("index") + "#contact")
 
-    name         = request.form.get("name", "").strip()
-    email        = request.form.get("email", "").strip()
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip()
     organisation = request.form.get("organisation", "").strip()
-    subject      = request.form.get("subject", "").strip()
-    message      = request.form.get("message", "").strip()
+    subject = request.form.get("subject", "").strip()
+    message = request.form.get("message", "").strip()
     submitted_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     errors = []
-    if not name:                  errors.append("Please enter your name.")
-    if not EMAIL_RE.match(email): errors.append("Please enter a valid email address.")
-    if not subject:               errors.append("Please choose what your message is about.")
-    if not message:               errors.append("Please write your message.")
-    if len(message) > 5000:       errors.append("Please keep your message under 5000 characters.")
+
+    if not name:
+        errors.append("Please enter your name.")
+    if not EMAIL_RE.match(email):
+        errors.append("Please enter a valid email address.")
+    if not subject:
+        errors.append("Please choose what your message is about.")
+    if not message:
+        errors.append("Please write your message.")
+    if len(message) > 5000:
+        errors.append("Please keep your message under 5000 characters.")
 
     if errors:
         flash(" ".join(errors), "error")
         return render_template("base.html", form_data={
-            "name": name, "email": email, "organisation": organisation,
-            "subject": subject, "message": message,
+            "name": name,
+            "email": email,
+            "organisation": organisation,
+            "subject": subject,
+            "message": message,
         }), 400
 
     # Save first, so nothing is lost if the email fails
     conn = get_db()
-    cur = conn.execute("""
-        INSERT INTO contact_messages
-            (name, email, organisation, subject, message, submitted_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (name, email, organisation, subject, message, submitted_at))
-    conn.commit()
-    row_id = cur.lastrowid
 
     try:
-        send_contact_email({
-            "name": name, "email": email, "organisation": organisation,
-            "subject": subject, "message": message, "submitted_at": submitted_at,
-        })
-        conn.execute("UPDATE contact_messages SET emailed = 1 WHERE id = ?", (row_id,))
+        cur = conn.execute("""
+            INSERT INTO contact_messages
+                (name, email, organisation, subject, message, submitted_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (name, email, organisation, subject, message, submitted_at))
+
         conn.commit()
-    except Exception as e:
-        print(f"[Email] Failed to send contact enquiry: {e}")
+        row_id = cur.lastrowid
 
-    conn.close()
+        try:
+            send_contact_email({
+                "name": name,
+                "email": email,
+                "organisation": organisation,
+                "subject": subject,
+                "message": message,
+                "submitted_at": submitted_at,
+            })
+        except (smtplib.SMTPException, OSError) as e:
+            print(f"[Email] Failed to send contact enquiry: {e}")
+        else:
+            conn.execute(
+                "UPDATE contact_messages SET emailed = 1 WHERE id = ?",
+                (row_id,)
+            )
+            conn.commit()
 
-    flash("Thanks — your message has been sent. We'll reply within two working days.", "success")
+    finally:
+        conn.close()
+
+    flash(
+        "Thanks — your message has been received. "
+        "We'll reply within two working days.",
+        "success"
+    )
     return redirect(url_for("index") + "#contact")
+
 
 
 @app.route("/confirmation")
