@@ -74,8 +74,11 @@ limiter = Limiter(
 
 # Database file location (created automatically on first run)
 # Absolute path: under WSGI the working directory isn't the app folder
-DATABASE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "mynextstephealth.db")
+if os.environ.get("VERCEL"):
+    DATABASE = "/tmp/mynextstephealth.db"   # the only writable place on Vercel
+else:
+    DATABASE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "mynextstephealth.db")
 
 # ─────────────────────────────────────────────
 # Email Configuration
@@ -169,6 +172,12 @@ def init_db():
 
     conn.commit()
     conn.close()
+
+
+# Create the tables as soon as the app loads. On Vercel the
+# `if __name__ == "__main__"` block at the bottom never runs, so
+# without this line the tables would never be created.
+init_db()
 
 
 # ── CLINIC LOOKUPS ────────────────────────────
@@ -670,6 +679,31 @@ def handle_rate_limit(e):
           "while before sending another. If this is urgent, contact your "
           "clinic by phone.", "error")
     return redirect(url_for("intake")), 429
+@app.route("/dbtest")
+def dbtest():
+    try:
+        rows = get_clinics()
+        return f"DB OK: {len(rows)} clinics found"
+    except Exception as e:
+        return f"DB ERROR: {type(e).__name__}: {e}"
+
+
+@app.route("/formtest")
+def formtest():
+    try:
+        return render_template("intake.html", clinics=[], preselected="")
+    except Exception as e:
+        return f"TEMPLATE ERROR: {type(e).__name__}: {e}"
+
+import traceback
+from werkzeug.exceptions import HTTPException
+
+@app.errorhandler(Exception)
+def debug_errors(e):
+    if isinstance(e, HTTPException):
+        return e
+    return "<pre>" + traceback.format_exc() + "</pre>", 500
+
 
 
 # ─────────────────────────────────────────────
