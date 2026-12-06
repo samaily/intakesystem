@@ -679,6 +679,21 @@ def handle_rate_limit(e):
           "while before sending another. If this is urgent, contact your "
           "clinic by phone.", "error")
     return redirect(url_for("intake")), 429
+@app.route("/dbtest")
+def dbtest():
+    try:
+        rows = get_clinics()
+        return f"DB OK: {len(rows)} clinics found"
+    except Exception as e:
+        return f"DB ERROR: {type(e).__name__}: {e}"
+
+
+@app.route("/formtest")
+def formtest():
+    try:
+        return render_template("intake.html", clinics=[], preselected="")
+    except Exception as e:
+        return f"TEMPLATE ERROR: {type(e).__name__}: {e}"
 
 import traceback
 from werkzeug.exceptions import HTTPException
