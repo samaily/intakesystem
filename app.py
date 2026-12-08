@@ -686,11 +686,11 @@ def handle_rate_limit(e):
 # Entry Point
 # ─────────────────────────────────────────────
 if __name__ == "__main__":
-    init_db()           # Create DB tables if they don't exist
+    init_db()
     print("=" * 50)
     print("  MyNextStepHealth is running!")
     print("  Open: http://127.0.0.1:5000")
     print("=" * 50)
     # debug=False always. With debug on, anyone who triggers an error
     # gets an interactive Python console on your server.
-app.run(host="0.0.0.0", port=5000, debug=False)
+    app.run(host="0.0.0.0", port=5000, debug=False)
