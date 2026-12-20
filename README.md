@@ -23,7 +23,7 @@ Clinic intake often relies on phone calls and unstructured emails. This project 
 - Online intake form with client-side checks and **server-side validation**
 - Submissions stored in **SQLite**, with clinics managed in the database (seeded with Bowes Road Dental Practice and Medi Family Clinic)
 - **Email notification** to the selected clinic via Gmail SMTP, with urgency in the subject line
-- Clinic-specific intake links (`/intake?clinic=<slug>`)
+- Clinic-specific intake links (https://intakesystem.vercel.app/intake)
 - **CSRF protection** and **rate limiting** on form submissions
 - Staff dashboard built but deliberately **disabled** (returns 403) until authentication exists
 - **Docker** image and **GitHub Actions** pipeline (lint, tests, dependency audit)
