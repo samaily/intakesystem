@@ -1,132 +1,111 @@
 
-# MyNextStepHealth | Patient Intake System
+# MyNextStepHealth
 
-A web-based patient intake system. Patients complete a health intake form online, the submission is validated and stored securely, and staff are notified by email so they can review the request and follow up.
+A patient intake and triage **prototype** built with Flask. Patients submit an online intake form, the request is validated and saved to SQLite, and the chosen clinic is notified by email.
 
-**Live demo:** [intakesystem.vercel.app](https://intakesystem.vercel.app/)
+[![CI](https://github.com/samaily/intakesystem/actions/workflows/ci.yml/badge.svg)](https://github.com/samaily/intakesystem/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-000000?logo=flask)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel)
 
-![Python](https://img.shields.io/badge/Python-Flask-3776AB?logo=python&logoColor=white)
-![Frontend](https://img.shields.io/badge/Frontend-HTML%20%7C%20CSS%20%7C%20JavaScript-E34F26)
-![Deployed on Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-000000?logo=vercel)
-![CI](https://img.shields.io/badge/CI-Automated%20Tests-2088FF?logo=githubactions&logoColor=white)
+**[Live demo](https://intakesystem.vercel.app/)** | Prototype only. Do not enter real patient data.
 
-## Overview
+## Why this project
 
-Paper and ad-hoc intake processes are slow and easy to lose track of. This project replaces them with a single guided form that collects the information staff need, stores it in one place, and alerts the team the moment a new request arrives.
+Clinic intake often relies on phone calls and unstructured emails. This project explores how a small web app can collect requests in a consistent format, store them, and alert the right clinic. Urgency is self-reported by the patient, and the app makes no clinical decisions.
 
-## Key Features
+<!-- Add screenshots: ![Intake form](docs/intake-form.png) -->
 
-- **Automated intake form:** a guided health intake form with client-side validation
-- **Email notifications:** staff are emailed automatically whenever a form is submitted
-- **Streamlined data collection:** patient information and requests are captured in a consistent structure
-- **Server-side validation:** the backend checks every submission before it is stored
-- **Secure storage:** submissions are saved in a database with restricted access
-- **CI pipeline:** automated tests run on every change to check functionality and reliability
+## Features
 
-## How It Works
+- Online intake form with client-side checks and **server-side validation**
+- Submissions stored in **SQLite**, with clinics managed in the database (seeded with Bowes Road Dental Practice and Medi Family Clinic)
+- **Email notification** to the selected clinic via Gmail SMTP, with urgency in the subject line
+- Clinic-specific intake links (`/intake?clinic=<slug>`)
+- **CSRF protection** and **rate limiting** on form submissions
+- Staff dashboard built but deliberately **disabled** (returns 403) until authentication exists
+- **Docker** image and **GitHub Actions** pipeline (lint, tests, dependency audit)
 
-1. A patient opens the site and completes the intake form.
-2. The frontend validates the input and sends it to the backend over HTTPS.
-3. The Flask backend validates the data again, stores the submission, and triggers a notification.
-4. Staff receive an email, review the submission, and follow up with the patient.
+## Tech stack
+
+| Area | Tools |
+|---|---|
+| Backend | Python 3.12, Flask, SQLite |
+| Frontend | Jinja templates, HTML, CSS, vanilla JavaScript |
+| Security | Flask-WTF (CSRF), Flask-Limiter, parameterised SQL |
+| Quality | Pytest, Ruff, pip-audit |
+| DevOps | Docker, GitHub Actions, Vercel |
 
 ## Architecture
 
 ```mermaid
-flowchart TD
-    P["Patient<br/>completes the intake form"] -->|HTTPS| F["Frontend<br/>HTML / CSS / JavaScript<br/>form + validation"]
-    F -->|API request| B["Backend<br/>Flask / Python<br/>validation + application logic"]
-    B -->|store data| D[("Database<br/>patient records and submissions")]
-    B -->|trigger notification| E["Email service<br/>Gmail / SMTP"]
-    E -->|email notification| S["Admin / Staff<br/>review and follow up"]
-
-    SEC["Security layer<br/>HTTPS, input validation, access control,<br/>secure environment variables,<br/>restricted access to patient records"]
-    SEC -.protects.- B
-    SEC -.protects.- D
+flowchart LR
+    P["Patient"] --> S["CSRF + rate limiting"]
+    subgraph Flask app
+        S --> R["Routes + validation"]
+    end
+    R -->|parameterised SQL| DB[("SQLite")]
+    R -->|SMTP / STARTTLS| E["Gmail"] --> C["Clinic inbox"]
 ```
-
-| Layer | Technology | Responsibility |
-|---|---|---|
-| Frontend | HTML, CSS, JavaScript | Intake form, validation, submission interface |
-| Backend | Python, Flask | Receives submissions, validates, processes data, controls database access |
-| Database | Persistent storage | Patient records and intake submissions |
-| Email | Gmail / SMTP | Notifies staff when a form is submitted |
-| Hosting | Vercel | Serves the deployed application |
 
 ## Security
 
-- HTTPS encryption for all traffic
-- Input validation on both the client and the server
-- Authentication and access control for staff-facing functionality
-- Secrets kept in environment variables, never committed to the repository
-- Restricted access to patient records
+| Measure | Purpose |
+|---|---|
+| CSRF tokens (Flask-WTF) | Stops other sites from submitting forms on a visitor's behalf |
+| Rate limiting (5 per hour on `/intake`) | Reduces spam and abuse of the email quota |
+| Server-side validation | Browser checks can be bypassed, so the server re-checks every field and the selected clinic |
+| Parameterised queries | Prevents SQL injection |
+| Disabled dashboard routes | Patient records are not viewable through the web interface |
+| Secrets in environment variables | Credentials stay out of the repository; `.env` and `*.db` are git- and docker-ignored |
+| `pip-audit` in CI | Fails the build if a dependency has a known vulnerability |
 
-## Getting Started
+These controls reduce common risks but do not make the app suitable for real patient data.
 
-> Adjust file names and commands below to match your repository.
-
-### Prerequisites
-- Python 3.10 or newer
-- An email account (or SMTP provider) for sending notifications
-
-### Installation
+## Quick start
 
 ```bash
-git clone https://github.com/<your-username>/<your-repo>.git
-cd <your-repo>
-
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
+git clone https://github.com/samaily/intakesystem.git
+cd intakesystem
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+python app.py                                        # http://127.0.0.1:5000
 ```
 
-### Configuration
+**Environment variables** (set in your shell or in `~/.env`; without them the app still runs but cannot send email):
 
-Create a `.env` file in the project root (and add it to `.gitignore`):
+| Variable | Purpose |
+|---|---|
+| `MNSH_EMAIL` | Gmail address used to send notifications |
+| `MNSH_PASSWORD` | Gmail app password |
+| `MNSH_SECRET` | Random string for signing session cookies |
 
-```env
-SECRET_KEY=your-secret-key
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=your-email@example.com
-SMTP_PASSWORD=your-app-password
-NOTIFY_EMAIL=staff-inbox@example.com
-DATABASE_URL=your-database-connection-string
-```
-
-For Gmail, use an [app password](https://support.google.com/accounts/answer/185833) instead of your account password.
-
-### Run locally
+**Docker**
 
 ```bash
-flask run
+docker build -t mynextstephealth .
+docker run --rm -p 5000:5000 --env-file .env mynextstephealth
 ```
 
-Then open `http://127.0.0.1:5000`.
-
-## Testing and CI
-
-Automated tests check that the application behaves correctly and reliably, and a CI pipeline runs them on every push and pull request so problems are caught before they reach production.
+## Tests and CI
 
 ```bash
-pytest
+pip install -r requirements-dev.txt
+python -m pytest -v && python -m ruff check . && python -m pip_audit
 ```
 
-## Deployment
+GitHub Actions runs these checks on every push and pull request to `main`.
 
-The application is deployed on Vercel at [intakesystem.vercel.app](https://intakesystem.vercel.app/). Set the same environment variables from the Configuration section in your Vercel project settings.
+## Limitations and next steps
 
-## Privacy Notice
+- No user authentication yet; the status-update route needs protecting before the dashboard is re-enabled
+- Contact form is missing its CSRF token field and currently rejects submissions
+- Notification emails should HTML-escape submitted values
+- The Vercel demo stores data in `/tmp`, so it is temporary; a hosted version needs PostgreSQL
+- Test coverage is small (4 route tests); form submission, validation and email sending need tests
 
-This is a portfolio and demonstration project. Do not submit real patient or personal health information to the demo site. Handling real patient data requires compliance with applicable regulations (such as HIPAA in the US), which this project does not claim to provide.
+## Disclaimer
 
-## Roadmap
-
-- Staff dashboard for reviewing and tracking submissions
-- Submission status tracking (new, reviewed, contacted)
-- Confirmation email to the patient
-- Export submissions to CSV
-
-## License
-
-MIT
+An educational prototype. It is not a medical device or clinical triage tool and is not compliant with health-data regulations. In an emergency, contact your local emergency services.
