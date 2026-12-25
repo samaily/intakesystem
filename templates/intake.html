@@ -972,16 +972,17 @@ select.form-control {
     </div>
 </header>
 
-<!-- Flash region. In the Flask version base.html renders this from
-     get_flashed_messages(). Kept here (hidden) so the alert styles
-     stay testable in the preview. Remove `hidden` to see it. -->
-<div class="flash-stack" role="region" aria-label="Notifications" hidden>
-    <div class="alert alert-success" role="alert">
-        <span class="alert-icon" aria-hidden="true">&check;</span>
-        <div>Your request has been sent to the clinic.</div>
+<!-- Messages from the app, such as form errors -->
+{% with messages = get_flashed_messages(with_categories=true) %}
+<div class="flash-stack" role="region" aria-label="Notifications">
+    {% for category, message in messages %}
+    <div class="alert alert-{{ category }}" role="alert">
+        <div>{{ message }}</div>
         <button type="button" class="flash-dismiss" aria-label="Dismiss notification">&times;</button>
     </div>
+    {% endfor %}
 </div>
+{% endwith %}
 
 <main id="main-content">
 
@@ -1024,7 +1025,7 @@ select.form-control {
             <!-- Single real form; steps are shown/hidden with JS.
                  novalidate: validation handled per-step so hidden
                  required fields never block native submission. -->
-            <form method="POST" action="{{ url_for('intake') }}" id="intakeForm" novalidate>
+                        <p role="note"><strong>Demo only.</strong> Please don't enter real personal or health details.</p><form method="POST" action="{{ url_for('intake') }}" id="intakeForm" novalidate>
 
                 {# CSRF token — proves this POST came from our own page.
                    Without it Flask-WTF rejects the submission. #}
