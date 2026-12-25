@@ -18,6 +18,7 @@ import sqlite3
 from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from html import escape
 
 from flask import Flask, flash, redirect, render_template, request, url_for
 from flask_limiter import Limiter
@@ -95,7 +96,7 @@ EMAIL_PASSWORD = os.environ.get("MNSH_PASSWORD", "")
 
 
 # ── CONTACT FORM ──
-CONTACT_TO = "mynextstep@gmail.com"     # where website enquiries are sent
+CONTACT_TO = os.environ.get("MNSH_CONTACT_TO", "contact@example.com")     # where website enquiries are sent
 EMAIL_RE   = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -165,9 +166,9 @@ def init_db():
             "INSERT INTO clinics (org_slug, slug, name, email) VALUES (?, ?, ?, ?)",
             [
                 ("bowes-road",   "bowes-road-dental",
-                 "Bowes Road Dental Practice", "lacagmaster@gmail.com"),
+                                  "Test Dental Practice",       os.environ.get("MNSH_DEMO_EMAIL", "clinic-a@example.com")),
                 ("medi-family",  "medi-family",
-                 "Medi Family Clinic",         "trackablewalts@gmail.com"),
+                "Test Family Clinic",         os.environ.get("MNSH_DEMO_EMAIL", "clinic-b@example.com")),
             ],
         )
 
@@ -225,6 +226,9 @@ def send_email_notification(patient_data: dict, clinic_email: str):
     Send an email to NOTIFY_EMAIL with the real patient submission data.
     Uses Gmail SMTP with TLS encryption.
     """
+    raw = patient_data   # keep the typed text for the subject line
+    patient_data = {key: escape(value) for key, value in patient_data.items()}
+
     try:
         # Build a clean HTML email body with the actual submitted values
         html_body = f"""
@@ -288,7 +292,7 @@ def send_email_notification(patient_data: dict, clinic_email: str):
 
         # Build the email message object
         msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"[MyNextStepHealth] New Intake: {patient_data['full_name']} ({patient_data['urgency']} Urgency)"
+        msg["Subject"] = f"[MyNextStepHealth] New Intake: {raw['full_name']} ({raw['urgency']} Urgency)"
         msg["From"]    = EMAIL_ADDRESS
         msg["To"]      = clinic_email
         msg.attach(MIMEText(html_body, "html"))
@@ -299,11 +303,13 @@ def send_email_notification(patient_data: dict, clinic_email: str):
             server.login(EMAIL_ADDRESS, EMAIL_PASSWORD)   # Login with app password
             server.sendmail(EMAIL_ADDRESS, clinic_email, msg.as_string())
 
-        print(f"[Email] Notification sent for {patient_data['full_name']}")
+        print("[Email] Notification sent")
+        return True
 
     except (smtplib.SMTPException, OSError) as e:
         # Don't crash the app if email fails — just log it
         print(f"[Email] Failed to send notification: {e}")
+        return False
 
 
 
@@ -315,6 +321,8 @@ def send_email_notification(patient_data: dict, clinic_email: str):
 def send_contact_email(data: dict):
     """Email a website enquiry to CONTACT_TO.
     Reply-To is the visitor, so Reply in Gmail goes back to them."""
+    raw = data   # keep the typed text for the email headers
+    data = {key: escape(value) for key, value in data.items()}
     html_body = f"""
     <html>
     <body style="font-family:Arial,sans-serif;color:#1a1a2e;max-width:600px;margin:auto;">
@@ -359,10 +367,10 @@ def send_contact_email(data: dict):
     """
 
     msg = MIMEMultipart("alternative")
-    msg["Subject"]  = f"[MyNextStepHealth] {data['subject']} — {data['name']}"
+    msg["Subject"]  = f"[MyNextStepHealth] {raw['subject']} — {raw['name']}"
     msg["From"]     = EMAIL_ADDRESS
     msg["To"]       = CONTACT_TO
-    msg["Reply-To"] = data["email"]
+    msg["Reply-To"] = raw["email"]
     msg.attach(MIMEText(html_body, "html"))
 
     with smtplib.SMTP("smtp.gmail.com", 587) as server:
@@ -370,7 +378,7 @@ def send_contact_email(data: dict):
         server.login(EMAIL_ADDRESS, EMAIL_PASSWORD)
         server.sendmail(EMAIL_ADDRESS, CONTACT_TO, msg.as_string())
 
-    print(f"[Email] Contact enquiry sent from {data['email']}")
+    print("[Email] Contact enquiry sent")
     return True
 
 
@@ -438,12 +446,14 @@ def intake():
             "notes":        notes,
             "submitted_at": submitted_at,
         }
-        send_email_notification(patient_data, clinic_email)
+        if not send_email_notification(patient_data, clinic_email):
+            flash("We saved your request but could not email the clinic. "
+                  "Please phone them.", "error")
+            return redirect(url_for("intake", clinic=clinic_name))
 
         # Redirect to confirmation, remembering which clinic they used
         # so "Submit another" keeps them with the same one.
-        return redirect(url_for("confirmation", name=full_name,
-                                clinic=clinic_name))
+        return redirect(url_for("confirmation", clinic=clinic_name))
 
     # ── GET: which clinics should this patient see? ──
     # The banner link on each customer's website carries their ID:
@@ -556,7 +566,6 @@ def contact():
 @app.route("/confirmation")
 def confirmation():
     """Thank-you page shown after a successful intake submission."""
-    name        = request.args.get("name", "Patient")
     clinic_slug = request.args.get("clinic", "").strip()
 
     # Look up the clinic's display name so we can tell the patient
@@ -568,7 +577,6 @@ def confirmation():
             clinic_display = rows[0]["name"]
 
     return render_template("confirmation.html",
-                           name=name,
                            clinic_slug=clinic_slug,
                            clinic_display=clinic_display)
 
@@ -634,32 +642,8 @@ def patient_detail(patient_id):
 
 @app.route("/update_status/<int:patient_id>", methods=["POST"])
 def update_status(patient_id):
-    """
-    Provider action — update the status of a patient submission.
-    Called from both the dashboard and the detail page.
-    """
-    new_status = request.form.get("status")
-    valid_statuses = ["New", "In Progress", "Complete"]
-
-    if new_status not in valid_statuses:
-        flash("Invalid status value.", "error")
-        return redirect(url_for("dashboard"))
-
-    conn = get_db()
-    conn.execute(
-        "UPDATE patients SET status = ? WHERE id = ?",
-        (new_status, patient_id)
-    )
-    conn.commit()
-    conn.close()
-
-    flash(f"Status updated to '{new_status}'.", "success")
-
-    # Return to wherever the provider came from
-    referrer = request.form.get("referrer", "dashboard")
-    if referrer == "detail":
-        return redirect(url_for("patient_detail", patient_id=patient_id))
-    return redirect(url_for("dashboard"))
+    # Disabled until staff login exists
+    return "Status updates disabled for security.", 403
 
 
 # ─────────────────────────────────────────────
